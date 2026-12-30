@@ -1,0 +1,86 @@
+name: pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: teste
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -h 127.0.0.1" --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: pytest -v
+        env:
+          TESTE_DSN: postgresql://postgres:teste@localhost:5432/postgres
+
+  ponta-a-ponta:
+    needs: testes
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Subir o ambiente
+        run: |
+          docker compose build
+          docker compose up -d
+          timeout 300 bash -c 'until docker compose ps airflow --format "{{.Health}}" | grep -qx healthy; do sleep 5; done'
+      - name: Carga inicial
+        run: docker compose exec -T airflow python -m novadrive pipeline
+      - name: Carga incremental
+        run: |
+          docker compose exec -T airflow python -m novadrive simular
+          docker compose exec -T airflow python -m novadrive pipeline
+      - name: Um dado inválido precisa ser barrado
+        run: |
+          docker compose exec -T airflow python -m novadrive simular --cenario preco_invalido
+          if docker compose exec -T airflow python -m novadrive pipeline; then
+            echo "O pipeline aceitou uma venda fora da regra de preço"; exit 1
+          fi
+      - name: A correção na origem normaliza o pipeline
+        run: |
+          docker compose exec -T airflow python -m novadrive simular --cenario corrigir
+          docker compose exec -T airflow python -m novadrive pipeline
+      - name: Conferir o dashboard
+        run: |
+          curl --fail --silent http://localhost:8081/ | grep -q "Vendas NovaDrive"
+          curl --fail --silent --output /dev/null http://localhost:8081/dbt/index.html
+      - name: Logs em caso de falha
+        if: failure()
+        run: docker compose logs --tail 200
+      - name: Copiar o site
+        run: docker compose cp dashboard:/usr/share/nginx/html site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  # Só roda pelo botão "Run workflow", depois de ativar o GitHub Pages.
+  publicar:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: ponta-a-ponta
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pagina.outputs.page_url }}
+    steps:
+      - id: pagina
+        uses: actions/deploy-pages@v5

@@ -1,0 +1,66 @@
+version: 2
+
+models:
+  - name: dim_estados
+    description: Estados onde a montadora atua.
+    columns:
+      - name: estado_id
+        data_tests: [unique, not_null]
+
+  - name: dim_cidades
+    description: Cidades das concessionárias.
+    columns:
+      - name: cidade_id
+        data_tests: [unique, not_null]
+      - name: estado_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_estados')
+                field: estado_id
+
+  - name: dim_concessionarias
+    description: Concessionárias da rede.
+    columns:
+      - name: concessionaria_id
+        data_tests: [unique, not_null]
+      - name: cidade_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_cidades')
+                field: cidade_id
+
+  - name: dim_vendedores
+    description: Vendedores e a concessionária de cada um.
+    columns:
+      - name: vendedor_id
+        data_tests: [unique, not_null]
+      - name: concessionaria_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_concessionarias')
+                field: concessionaria_id
+
+  - name: dim_clientes
+    description: Clientes cadastrados.
+    columns:
+      - name: cliente_id
+        data_tests: [unique, not_null]
+      - name: concessionaria_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_concessionarias')
+                field: concessionaria_id
+
+  - name: dim_veiculos
+    description: Veículos e valor sugerido.
+    columns:
+      - name: veiculo_id
+        data_tests: [unique, not_null]

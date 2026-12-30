@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+/dados/
+/site/
+*.duckdb*
+dbt/target/
+dbt/logs/
+dbt/.user.yml
+.env
+*.pem
+*.p8

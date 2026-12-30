@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NovaDrive | Vendas de veículos</title>
+<style>
+:root { color-scheme: light dark; --plano:#f9f9f9; --cartao:#fff; --texto:#191919; --texto2:#666; --grade:#e7e7e7; --serie:#257de0; }
+@media (prefers-color-scheme: dark) { :root { --plano:#0b0b0b; --cartao:#191919; --texto:#efefef; --texto2:#9c9c9c; --grade:#303030; --serie:#338ced; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--plano); color:var(--texto); font:15px/1.5 system-ui, "Segoe UI", sans-serif; }
+main { max-width:1120px; margin:0 auto; padding:32px 20px 48px; }
+h1 { font-size:24px; margin:0; } h2 { font-size:16px; margin:0; }
+p { margin:0; } .leve { color:var(--texto2); font-size:13px; } a { color:var(--serie); }
+.grade { display:grid; gap:16px; margin-top:16px; grid-template-columns:repeat(2, minmax(0,1fr)); }
+.kpis { grid-template-columns:2fr 1fr 1fr 1fr; align-items:stretch; margin-top:24px; }
+.cartao { background:var(--cartao); border-radius:8px; padding:20px; min-width:0; }
+.largo { grid-column:1/-1; }
+.valor { font-size:26px; font-weight:600; line-height:1.3; } .heroi { font-size:48px; line-height:1.1; }
+svg { display:block; width:100%; margin-top:12px; overflow:visible; }
+svg text { fill:var(--texto2); font-size:12px; } svg .forte { fill:var(--texto); }
+.barra { fill:var(--serie); } .alvo { fill:transparent; outline:none; }
+.alvo:hover + .barra, .alvo:focus + .barra { opacity:.8; }
+table { width:100%; border-collapse:collapse; margin-top:12px; font-size:14px; }
+th, td { text-align:left; padding:7px 8px 7px 0; border-bottom:1px solid var(--grade); }
+th { color:var(--texto2); font-weight:500; } .num { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+details { margin-top:12px; font-size:13px; } summary { cursor:pointer; color:var(--texto2); }
+.rolagem { overflow-x:auto; }
+#dica { position:fixed; pointer-events:none; background:var(--cartao); border:1px solid var(--grade); border-radius:6px; padding:8px 10px; font-size:13px; box-shadow:0 4px 14px #0003; }
+#dica b { display:block; } #dica[hidden] { display:none; }
+@media (max-width:760px) { .grade, .kpis { grid-template-columns:1fr; } .heroi { font-size:38px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Vendas NovaDrive</h1>
+  <p class="leve" id="periodo"></p>
+  <section class="grade kpis" id="kpis"></section>
+  <section class="grade">
+    <article class="cartao largo"><h2>Faturamento por mês</h2><p class="leve">R$ milhões, somente meses completos</p><div id="meses"></div></article>
+    <article class="cartao"><h2>Faturamento por veículo</h2><p class="leve">R$ milhões</p><div id="veiculos"></div></article>
+    <article class="cartao"><h2>Faturamento por concessionária</h2><p class="leve">R$ milhões, pela cidade da loja</p><div id="concessionarias"></div></article>
+    <article class="cartao largo"><h2>Dez vendedores com maior faturamento</h2><div id="vendedores"></div></article>
+  </section>
+  <p class="leve" style="margin-top:24px">Empresa e dados fictícios. <span id="gerado"></span> <a href="dbt/index.html">Documentação e linhagem dos dados (dbt)</a></p>
+</main>
+<div id="dica" role="status" hidden></div>
+<script>
+const D = __DADOS__;
+const $ = id => document.getElementById(id);
+const num = (v, c = 0) => v.toLocaleString("pt-BR", { minimumFractionDigits: c, maximumFractionDigits: c });
+const mi = v => num(v / 1e6, 1), reais = v => "R$ " + num(v);
+const el = (tag, texto, classe) => { const e = document.createElement(tag); if (texto != null) e.textContent = texto; if (classe) e.className = classe; return e; };
+const s = (tag, attrs, texto) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (texto != null) e.textContent = texto; return e; };
+const mes = m => new Date(m + "-15").toLocaleDateString("pt-BR", { month: "short", year: "2-digit" }).replace(". de ", "/").replace(" de ", "/");
+
+function dica(x, y, valor, rotulo) {
+  const d = $("dica"); d.replaceChildren(el("b", valor), el("span", rotulo)); d.hidden = false;
+  d.style.left = Math.max(8, Math.min(x + 14, innerWidth - d.offsetWidth - 8)) + "px";
+  d.style.top = Math.max(8, y - d.offsetHeight - 10) + "px";
+}
+const semDica = () => { $("dica").hidden = true; };
+
+function tabela(cab, linhas, numericas) {
+  const t = el("table"), h = el("tr"); cab.forEach((c, i) => h.append(el("th", c, i >= numericas ? "num" : "")));
+  t.append(h); linhas.forEach(l => { const r = el("tr"); l.forEach((c, i) => r.append(el("td", c, i >= numericas ? "num" : ""))); t.append(r); });
+  const caixa = el("div", null, "rolagem"); caixa.append(t); return caixa;
+}
+function verTabela(alvo, cab, linhas) { const d = el("details"); d.append(el("summary", "Ver dados em tabela"), tabela(cab, linhas, 1)); alvo.append(d); }
+
+function barras(id, dados) {
+  const L = $(id).clientWidth, esq = 118, dir = 48, alt = 38, max = Math.max(...dados.map(d => d[1]));
+  const g = s("svg", { viewBox: `0 0 ${L} ${dados.length * alt}`, role: "group" });
+  dados.forEach(([nome, total, qtd], i) => {
+    const w = (L - esq - dir) * total / max, y = i * alt + 8, r = Math.min(4, w);
+    const alvo = s("rect", { class: "alvo", x: 0, y: i * alt, width: L, height: alt, tabindex: 0, "aria-label": `${nome}: ${reais(total)}, ${num(qtd)} vendas` });
+    alvo.addEventListener("pointermove", e => dica(e.clientX, e.clientY, reais(total), `${nome}, ${num(qtd)} vendas`));
+    alvo.addEventListener("focus", () => { const b = alvo.getBoundingClientRect(); dica(b.left + esq, b.top, reais(total), `${nome}, ${num(qtd)} vendas`); });
+    alvo.addEventListener("pointerleave", semDica); alvo.addEventListener("blur", semDica);
+    g.append(alvo, s("path", { class: "barra", "pointer-events": "none", d: `M${esq},${y}h${w - r}q${r},0 ${r},${r}v${22 - 2 * r}q0,${r} ${-r},${r}h${r - w}z` }),
+      s("text", { x: 0, y: y + 15, class: "forte", "pointer-events": "none" }, nome), s("text", { x: esq + w + 8, y: y + 15, class: "forte", "pointer-events": "none" }, mi(total)));
+  });
+  $(id).append(g); verTabela($(id), ["Nome", "Faturamento", "Vendas"], dados.map(d => [d[0], reais(d[1]), num(d[2])]));
+}
+
+function linha(id, dados) {
+  if (dados.length < 2) return $(id).append(el("p", "Ainda não há meses completos suficientes.", "leve"));
+  const L = $(id).clientWidth, A = 260, m = { e: 36, d: 44, t: 16, b: 26 }, max = Math.max(...dados.map(d => d[1])) / 1e6;
+  const base = 10 ** Math.floor(Math.log10(max / 4)), passo = [1, 2, 5, 10].map(p => p * base).find(p => p * 4 >= max), topo = passo * Math.ceil(max / passo);
+  const X = i => m.e + (L - m.e - m.d) * i / (dados.length - 1), Y = v => A - m.b - (A - m.b - m.t) * v / 1e6 / topo;
+  const g = s("svg", { viewBox: `0 0 ${L} ${A}`, tabindex: 0, role: "img", "aria-label": "Faturamento mensal. Use as setas para percorrer os meses." });
+  for (let v = 0; v <= topo + 1e-9; v += passo) g.append(s("line", { x1: m.e, x2: L - m.d, y1: Y(v * 1e6), y2: Y(v * 1e6), stroke: "var(--grade)" }), s("text", { x: m.e - 8, y: Y(v * 1e6) + 4, "text-anchor": "end" }, num(v, passo < 1 ? 1 : 0)));
+  const cada = Math.ceil(dados.length / Math.max(2, Math.floor(L / 110)));
+  dados.forEach((d, i) => { if (i % cada === 0) g.append(s("text", { x: X(i), y: A - 6, "text-anchor": i ? "middle" : "start" }, mes(d[0]))); });
+  const cursor = s("line", { y1: m.t, y2: A - m.b, stroke: "var(--texto2)", visibility: "hidden" });
+  const pontos = dados.map((d, i) => `${X(i)},${Y(d[1])}`).join("L"), u = dados.length - 1;
+  const bola = i => ({ cx: X(i), cy: Y(dados[i][1]), r: 5, fill: "var(--serie)", stroke: "var(--cartao)", "stroke-width": 2 });
+  const ponto = s("circle", { ...bola(u), visibility: "hidden" });
+  g.append(cursor, s("path", { d: "M" + pontos, fill: "none", stroke: "var(--serie)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }), s("circle", bola(u)), s("text", { x: X(u) + 10, y: Y(dados[u][1]) + 4, class: "forte" }, mi(dados[u][1])), ponto);
+  let atual = u;
+  const mostrar = i => { atual = Math.max(0, Math.min(u, i)); const x = X(atual), y = Y(dados[atual][1]), b = g.getBoundingClientRect(), k = b.width / L;
+    cursor.setAttribute("x1", x); cursor.setAttribute("x2", x); ponto.setAttribute("cx", x); ponto.setAttribute("cy", y);
+    cursor.setAttribute("visibility", "visible"); ponto.setAttribute("visibility", "visible"); dica(b.left + x * k, b.top + y * k, reais(dados[atual][1]), `${mes(dados[atual][0])}, ${num(dados[atual][2])} vendas`); };
+  const sair = () => { semDica(); cursor.setAttribute("visibility", "hidden"); ponto.setAttribute("visibility", "hidden"); };
+  g.addEventListener("pointermove", e => { const b = g.getBoundingClientRect(); mostrar(Math.round(((e.clientX - b.left) * L / b.width - m.e) / (L - m.e - m.d) * u)); });
+  g.addEventListener("keydown", e => { const p = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (p) { e.preventDefault(); mostrar(atual + p); } });
+  g.addEventListener("focus", () => mostrar(atual)); g.addEventListener("pointerleave", sair); g.addEventListener("blur", sair);
+  $(id).append(g); verTabela($(id), ["Mês", "Faturamento", "Vendas"], dados.map(d => [mes(d[0]), reais(d[1]), num(d[2])]));
+}
+
+function desenhar() {
+  ["kpis", "meses", "veiculos", "concessionarias", "vendedores"].forEach(id => $(id).replaceChildren());
+  [["Faturamento total", "R$ " + mi(D.total) + " mi", 1], ["Vendas", num(D.vendas)], ["Ticket médio", reais(D.total / D.vendas)], ["Desconto médio", num(D.desconto * 100, 1) + "%"]]
+    .forEach(([r, v, h]) => { const c = el("div", null, "cartao"); c.append(el("p", r, "leve"), el("p", v, "valor" + (h ? " heroi" : ""))); $("kpis").append(c); });
+  linha("meses", D.meses); barras("veiculos", D.veiculos); barras("concessionarias", D.concessionarias);
+  $("vendedores").append(tabela(["Vendedor", "Concessionária", "Vendas", "Faturamento"], D.vendedores.map(v => [v[0], v[1], num(v[2]), reais(v[3])]), 2));
+}
+$("periodo").textContent = "Vendas registradas até " + D.ultima_venda;
+$("gerado").textContent = "Página gerada em " + D.gerado_em + ".";
+desenhar();
+let largura = innerWidth, espera; addEventListener("resize", () => { if (innerWidth !== largura) { largura = innerWidth; clearTimeout(espera); espera = setTimeout(desenhar, 150); } });
+</script>
+</body>
+</html>

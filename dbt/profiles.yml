@@ -1,0 +1,22 @@
+# Sem segredos: as credenciais do Snowflake vêm de variáveis de ambiente.
+novadrive:
+  target: "{{ env_var('DESTINO', 'duckdb') }}"
+  outputs:
+    duckdb:
+      type: duckdb
+      path: "{{ env_var('DUCKDB_PATH', '../dados/novadrive.duckdb') }}"
+      schema: dw
+      threads: 1
+      settings:
+        TimeZone: America/Sao_Paulo
+    snowflake:
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT', '') }}"
+      user: "{{ env_var('SNOWFLAKE_USER', '') }}"
+      password: "{{ env_var('SNOWFLAKE_PASSWORD', '') }}"
+      private_key_path: "{{ env_var('SNOWFLAKE_PRIVATE_KEY_PATH', '') }}"
+      role: "{{ env_var('SNOWFLAKE_ROLE', 'ACCOUNTADMIN') }}"
+      database: NOVADRIVE
+      warehouse: DEFAULT_WH
+      schema: DW
+      threads: 1

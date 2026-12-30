@@ -1,0 +1,6 @@
+# Ambiente isolado do dbt, para não conflitar com as dependências do Airflow.
+dbt-core==1.12.8
+dbt-duckdb==1.12.0
+dbt-snowflake==1.12.6
+duckdb==2.0.1
+pytz==2026.6

@@ -1,0 +1,75 @@
+# Ambiente local de demonstração. As senhas são fictícias e as portas só abrem neste computador.
+name: novadrive
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: novadrive
+      POSTGRES_USER: novadrive
+      POSTGRES_PASSWORD: novadrive
+    ports: ["127.0.0.1:5433:5432"]
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./origem:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # -h força TCP: durante a inicialização o Postgres só atende pelo socket.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U novadrive -d airflow"]
+      interval: 5s
+      retries: 20
+
+  dados-iniciais:
+    build: .
+    image: novadrive-airflow
+    command: ["bash", "-c", "python -m novadrive semear"]
+    environment:
+      ORIGEM_DSN: postgresql://novadrive:novadrive@postgres:5432/novadrive
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  airflow:
+    build: .
+    image: novadrive-airflow
+    command: standalone
+    environment:
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://novadrive:novadrive@postgres:5432/airflow
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+      # Sem tela de login, porque o acesso é apenas local. Não use em produção.
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+      AIRFLOW_CONN_POSTGRES_ORIGEM: postgresql://novadrive:novadrive@postgres:5432/novadrive
+      DESTINO: ${DESTINO:-duckdb}
+      SNOWFLAKE_ACCOUNT: ${SNOWFLAKE_ACCOUNT:-}
+      SNOWFLAKE_USER: ${SNOWFLAKE_USER:-}
+      SNOWFLAKE_PASSWORD: ${SNOWFLAKE_PASSWORD:-}
+      SNOWFLAKE_PRIVATE_KEY_PATH: ${SNOWFLAKE_PRIVATE_KEY_PATH:-}
+      SNOWFLAKE_ROLE: ${SNOWFLAKE_ROLE:-ACCOUNTADMIN}
+    ports: ["127.0.0.1:8080:8080"]
+    volumes:
+      - dados:/opt/novadrive/dados
+      - site:/opt/novadrive/site
+    depends_on:
+      dados-iniciais: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 10s
+      retries: 30
+      start_period: 60s
+
+  dashboard:
+    image: nginx:alpine
+    ports: ["127.0.0.1:8081:80"]
+    volumes:
+      - type: volume
+        source: site
+        target: /usr/share/nginx/html
+        read_only: true
+        # Sem isto, a página padrão do nginx ocuparia o volume e o Airflow não poderia escrever.
+        volume: { nocopy: true }
+    depends_on:
+      airflow: { condition: service_started }
+
+volumes:
+  postgres:
+  dados:
+  site:
